@@ -1,0 +1,97 @@
+{
+  "i-80": {
+    "dedup": {
+      "raw_rows": 297155,
+      "unique_rows": 297155
+    },
+    "G0.1_projection": {
+      "projection_direct_vs_two_step_max_m": 2.3283064365386963e-09,
+      "alongtrack_scale_ratio_median": 1.0004355077590055,
+      "alongtrack_scale_ratio_iqr": [
+        0.9999568158997528,
+        1.0008871835563955
+      ],
+      "osm_chain_matched": 22,
+      "osm_lateral_offset_median_abs_m": 4.2166852494912215,
+      "osm_lateral_offset_p95_abs_m": 12.083522918571411,
+      "frac_points_within_40m_of_centreline": 1.0,
+      "ngsim_site_R_min_m": 2087.271349799656,
+      "ngsim_site_R_median_m": 41815.00190793578
+    },
+    "G0.3_finite_difference": {
+      "n_rows": 297100,
+      "speed_fd_vs_reported_median_abs_mps": 0.0749503419914812,
+      "speed_fd_vs_reported_p95_abs_mps": 0.40787529311952186,
+      "speed_fd_vs_reported_corr": 0.9973143298585296,
+      "raw_fd_speed_std_minus_smoothed_mps": 0.32268252583910595,
+      "frac_abs_long_acc_gt_0p8g_smoothed": 0.0009188825311342982,
+      "lateral_velocity_p99_abs_mps": 0.9507209216693965,
+      "mean_speed_mps": 8.525651595647616
+    },
+    "G0.2_curvature": {
+      "n_nodes_compared": 767,
+      "spline_vs_circumradius_median_rel_err": 0.0956470024504827,
+      "spline_vs_circumradius_p75_rel_err": 0.18223326537568174,
+      "smoothing_sensitivity_median_rel": 0.06254736991546714,
+      "smoothing_sensitivity_p90_rel": 0.31071783261178604
+    }
+  },
+  "us-101": {
+    "dedup": {
+      "raw_rows": 287845,
+      "unique_rows": 287845
+    },
+    "G0.1_projection": {
+      "projection_direct_vs_two_step_max_m": 2.32903391864879e-09,
+      "alongtrack_scale_ratio_median": 1.0015605946573425,
+      "alongtrack_scale_ratio_iqr": [
+        1.0005646632507774,
+        1.002512833803076
+      ],
+      "osm_chain_matched": 18,
+      "osm_lateral_offset_median_abs_m": 4.0326181708449,
+      "osm_lateral_offset_p95_abs_m": 7.990060707354227,
+      "frac_points_within_40m_of_centreline": 1.0,
+      "ngsim_site_R_min_m": 630.872938907632,
+      "ngsim_site_R_median_m": 3213.3981111452686
+    },
+    "G0.3_finite_difference": {
+      "n_rows": 287740,
+      "speed_fd_vs_reported_median_abs_mps": 0.08211640907279794,
+      "speed_fd_vs_reported_p95_abs_mps": 0.34987807079814554,
+      "speed_fd_vs_reported_corr": 0.9989902776224051,
+      "raw_fd_speed_std_minus_smoothed_mps": 0.23213661997171112,
+      "frac_abs_long_acc_gt_0p8g_smoothed": 0.00022589838048237993,
+      "lateral_velocity_p99_abs_mps": 0.9898266864023022,
+      "mean_speed_mps": 13.131716060777407
+    },
+    "G0.2_curvature": {
+      "n_nodes_compared": 364,
+      "spline_vs_circumradius_median_rel_err": 0.19597278914664096,
+      "spline_vs_circumradius_p75_rel_err": 0.4219150649160365,
+      "smoothing_sensitivity_median_rel": 0.19797966876165812,
+      "smoothing_sensitivity_p90_rel": 0.46294246173945836
+    }
+  },
+  "checks": {
+    "i-80": {
+      "projection_consistent(<1cm)": true,
+      "alongtrack_scale_within_3pct": true,
+      "on_osm_corridor(>95%)": true,
+      "curvature_median_rel_err<25%": true,
+      "fd_speed_median_abs<0.5mps": true,
+      "fd_speed_corr>0.95": true,
+      "implausible_acc<1pct": true
+    },
+    "us-101": {
+      "projection_consistent(<1cm)": true,
+      "alongtrack_scale_within_3pct": true,
+      "on_osm_corridor(>95%)": true,
+      "curvature_median_rel_err<25%": true,
+      "fd_speed_median_abs<0.5mps": true,
+      "fd_speed_corr>0.95": true,
+      "implausible_acc<1pct": true
+    }
+  },
+  "PASS": true
+}

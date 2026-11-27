@@ -1,0 +1,9 @@
+data/raw/
+data/processed/
+artifacts/trials_seed*.csv
+artifacts/thresholds_seed*.json
+artifacts/results_summary.json
+artifacts/showcase.npz
+__pycache__/
+*.pyc
+.pytest_cache/

@@ -1,0 +1,46 @@
+{
+  "_note": "Author-assigned ORDINAL design-priority rubric (1 = low, 5 = high). These are normative judgements, NOT measurements and NOT results from Papers 1-2. Reproduced verbatim as Table (SCSPV rubric) in the manuscript.",
+  "axes": [
+    "Position/state integrity criticality",
+    "Physical-constraint leverage",
+    "False-alarm cost",
+    "Latency budget tightness",
+    "Consequence severity",
+    "Adversary persistence"
+  ],
+  "sites": {
+    "Airports (Paper 1)": {
+      "scores": [5, 3, 4, 4, 5, 4],
+      "rationale": [
+        "Approach/surface guidance depends on GNSS-derived position",
+        "Aircraft dynamics bound trajectories, but surface/approach geometry constrains less tightly than a lane-bounded road",
+        "Missed approaches and holds are costly and disrupt traffic flow",
+        "Seconds-scale decision windows during approach",
+        "Loss-of-separation outcomes are catastrophic",
+        "Jamming/spoofing near airports is recurrent"
+      ]
+    },
+    "Nuclear plants (Paper 2)": {
+      "scores": [3, 5, 5, 3, 5, 5],
+      "rationale": [
+        "Timing integrity (grid/clock) dominates over vehicle position",
+        "Grid electrical-network-frequency physics tightly constrains admissible signals",
+        "Spurious trips have high safety and economic cost under regulatory scrutiny",
+        "Protection logic tolerates longer verification windows than vehicle control",
+        "Radiological consequence severity",
+        "Well-resourced, persistent adversaries assumed"
+      ]
+    },
+    "Highway corridors (Paper 3)": {
+      "scores": [5, 4, 3, 5, 4, 4],
+      "rationale": [
+        "Lane-level localisation drives lateral control and V2X BSM safety apps",
+        "AASHTO alignment (R, e, G, f_max) couples speed, yaw and lateral acceleration",
+        "A false flag degrades to IMU/camera fallback rather than halting operations",
+        "Sub-second to few-second lateral control horizon",
+        "Lane departure at speed can be fatal but is localised",
+        "FusionRipper-style attacks require sustained drift but are practical"
+      ]
+    }
+  }
+}

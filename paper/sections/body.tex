@@ -1,0 +1,170 @@
+\section{Introduction}
+\IEEEPARstart{L}{ane-level} localization feeds lateral control in automated vehicles and populates the position field of every IEEE~1609.2-signed Basic Safety Message (BSM) that cooperative safety applications act on~\cite{ieee16092,saej2735}. Civil GNSS signals can be spoofed with portable equipment~\cite{humphreys2008assessing,psiaki2016gnss}, and Shen \emph{et al.} showed that a spoofer who drifts the GNSS fix slowly can take over a production-grade multi-sensor fusion localizer and push the vehicle out of its lane within seconds~\cite{shen2020fusionripper}. Because the spoofed vehicle signs its own messages with a valid certificate, cryptographic checks pass and the error propagates to every receiver of its BSMs~\cite{vanderheijden2019survey}.
+
+Most plausibility checks for this setting treat the road as an unconstrained plane: innovation gates on a Kalman filter, kinematic-consistency rules, or learned anomaly detectors over sensor features~\cite{vanderheijden2019survey,vanderheijden2018veremi}. Highways are not planes. Their alignment is designed under the AASHTO Green Book~\cite{aashto2018green}: horizontal radius $R$, superelevation $e$, side friction $f$ and grade $G$ fix how speed, yaw rate and lateral acceleration must co-vary along the road, through $a_y=v^2/R-g\,e$. This paper asks how much protection that design physics can provide, and how much it cannot.
+
+We identify three gaps.
+\emph{Gap~1 (no bound).} Existing detectors report empirical detection rates but give no statement of the largest lateral offset a stealthy attacker can induce on a given curve before any physically grounded check must fire.
+\emph{Gap~2 (geometry-blind residuals).} Flat-road checks compare reported and inertial lateral acceleration without the bank term $g\,e$. On a curve this bias is up to $0.08g$, so the check must widen its threshold to avoid false alarms, and slow drifts fit inside the widened threshold.
+\emph{Gap~3 (uncontrolled false alarms).} Learned detectors set thresholds by heuristics. They carry no finite-sample statement about how often a clean trajectory is flagged, which is what an operator must budget for.
+
+Our answer is to treat alignment as three rigid kinematic \emph{arms}: speed, yaw and lateral acceleration, all coupled through the mapped alignment. Spoofed trajectories are tested against these arms with a calibrated, distribution-free rule. The contributions are:
+\begin{itemize}
+\item We \emph{prove} a Kinematic-Alignment Rigidity Theorem (Theorem~\ref{thm:rigidity}): a closed-form, attainable upper bound $\Delta y_{\max}(R,e,v,L)$ on the lateral offset a spoofer can induce over a curve of length $L$ while keeping every arm residual within tolerance. Fig.~\ref{fig:bound} and the test suite verify it against an independent linear program and the optimal bang-bang attacker.
+\item We \emph{build} a Conformal AASHTO Reachable-Set Verifier that fuses multi-scale arm residuals, AASHTO control barrier functions and temporal-convolutional quantile regression. Its alarm threshold comes from split conformal prediction, giving $\mathbb{P}(\text{false flag})\le\alpha$ for exchangeable clean trips (Section~\ref{sec:method}; Table~\ref{tab:fpr}).
+\item We \emph{evaluate} it against four baseline families, under the same false-alarm calibration, on real NGSIM US-101 and I-80 trajectories placed on \NCurves{} real OpenStreetMap/3DEP curves. Results are stratified by curve class and attack type over \NSeeds{} seeds (Tables~\ref{tab:main}--\ref{tab:ablation}, Fig.~\ref{fig:pr}).
+\item We \emph{report} where geometry does not help. The curvature compression of the bound is small on real highway curves, and constant-rate drift remains close to undetectable for every method tested (Section~\ref{sec:failure}).
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+\emph{GNSS spoofing and fusion takeover.} Spoofing detection at the signal level uses power, angle-of-arrival or cryptographic authentication~\cite{psiaki2016gnss}. These need receiver access that a BSM consumer does not have. FusionRipper~\cite{shen2020fusionripper} showed that the fusion layer itself is the weak point: an exponentially growing lateral offset passes the innovation gate of a production MSF localizer. We use that attack family as a baseline threat.
+
+\emph{V2X misbehavior detection.} Survey work~\cite{vanderheijden2019survey} groups detectors into consistency checks (speed, position plausibility) and learned detectors. VeReMi~\cite{vanderheijden2018veremi} gave a common simulated benchmark. These detectors model position and speed on a plane. None, to our knowledge, uses the designed superelevation or curvature of the road as a constraint, and none states a false-alarm guarantee.
+
+\emph{Distribution-free calibration and safety filters.} Split conformal prediction~\cite{vovk2005algorithmic,lei2018distribution} and conformalized quantile regression (CQR)~\cite{romano2019cqr,angelopoulos2023gentle} give finite-sample coverage under exchangeability. Control barrier functions (CBFs)~\cite{ames2017cbf} encode forward-invariant safe sets. They have been used for control, not for attesting reported trajectories.
+
+\emph{What is missing.} Prior work lacks three things together: a physics-derived bound on undetectable drift that depends on road geometry, a residual that removes the bank and curvature terms rather than absorbing them into the threshold, and a threshold whose false-alarm rate is guaranteed rather than tuned. Section~\ref{sec:theory} addresses the first, Section~\ref{sec:method} the second and third. The obvious alternative, a tighter Kalman filter with an innovation gate, is included as a baseline and turns out to be strong. We report where it wins.
+
+\section{Data}
+\label{sec:data}
+Table~\ref{tab:data} lists every source, with its use and whether it is measured or design-derived. Exact query URLs, coordinate bounding boxes and SHA-256 hashes are in \texttt{artifacts/data\_provenance.json}.
+
+\begin{table}[t]
+\centering
+\caption{Data card. Trajectories, alignment and grade are measured; superelevation and side friction are design values, because no public source reports as-built bank for these segments.}
+\label{tab:data}
+\scriptsize
+\input{generated/tab_data.tex}
+\end{table}
+
+\emph{Trajectories.} We pull a contiguous 4-minute slice of the NGSIM US-101 (Hollywood Freeway, Los Angeles) and I-80 (Emeryville) records from the USDOT open data portal~\cite{ngsim} (\RowsUsOneZeroOne{} and \RowsIEightZero{} rows). Duplicate records are dropped. Positions are smoothed with a Savitzky--Golay filter~\cite{savitzky1964smoothing}, following known NGSIM tracking-noise issues~\cite{punzo2011ngsim}. We then cut 30\,s windows with a 10\,s stride, keeping only gap-free frames and speeds above 1\,m/s. This yields \NWindows{} windows from \NVehicles{} vehicles, with median speed \VMedian{}\,m/s. Each window keeps the real speed profile, the real lateral position relative to the starting lane centre, and any real lane change.
+
+\emph{Alignment and grade.} OpenStreetMap~\cite{osm} motorway and ramp ways within each corridor bounding box are merged into directed chains and projected to UTM (zones 11N and 10N). They are fitted with penalized smoothing splines, from which curvature $\kappa(s)$ and radius $R(s)=1/|\kappa(s)|$ are computed. Grade $G(s)$ comes from the USGS 3DEP seamless DEM~\cite{usgs3dep}, median-filtered because bare-earth DEMs see under-crossings as spikes. Superelevation $e(s)$ follows AASHTO distribution Method~1 with $e_{\max}=0.08$, and $f_{\max}$ follows the Green Book high-speed table~\cite{aashto2018green}. This gives \NCurves{} constant-sign curves, \NCurvesInRange{} of them with $150\le R\le1500$\,m.
+
+\emph{Gate 0 feasibility.} Before any experiment we check four things:
+(i) Projection: direct and two-step projections agree to below $10^{-8}$\,m.
+(ii) Along-track scale: NGSIM \texttt{Local\_Y} distance matches projected path length (median ratio \ScaleRatioUsOneZeroOne{} and \ScaleRatioIEightZero{}).
+(iii) Map matching: \OnCorrUsOneZeroOne\% and \OnCorrIEightZero\% of NGSIM points lie within 40\,m of the OSM centreline.
+(iv) Finite-difference speeds: these match the reported speeds (correlation \FdCorrUsOneZeroOne{} and \FdCorrIEightZero{}; median absolute error \FdMaeUsOneZeroOne{} and \FdMaeIEightZero{}\,m/s).
+Spline curvature agrees with an independent three-point circumradius to a median \CurvErrUsOneZeroOne\% (US-101) and \CurvErrIEightZero\% (I-80) relative error. All checks pass (\texttt{artifacts/gate0\_report.json}).
+
+\emph{Why trajectories are placed on other curves.} The NGSIM study sections are close to tangent: the tightest radius at the sites is \SiteRminUsOneZeroOne\,m (US-101) and \SiteRminIEightZero\,m (I-80). Curve classes therefore cannot be studied on the native sections alone. We place each real window on a real alignment stretch: station progress $s(t)=s_0+\int v\,dt$ and lateral offset $d(t)$ are mapped to world coordinates through the Frenet frame of the OSM chain. A placement is kept only if it is admissible under AASHTO, $v^2|\kappa|\le g(e+f_{\max})$ along the stretch. Speeds and lateral manoeuvres stay real; the geometry they are paired with is real but not the one they were recorded on. Section~\ref{sec:limits} discusses this choice.
+
+\emph{What is modelled.} NGSIM contains no inertial, wheel-speed or raw GNSS channels. We model them with consumer-automotive error levels (Table~\ref{tab:sensor}). The model includes two terms the verifier does not know: an as-built bank that differs from the design value by 15\% (1$\sigma$), and body roll of 3--6\,deg/g. All attacks are injected.
+
+\begin{table}[t]
+\centering
+\caption{Modelled sensor and roadway errors (per trial unless noted). The verifier knows none of the per-trial draws.}
+\label{tab:sensor}
+\scriptsize
+\begin{tabular}{ll}
+\toprule
+Quantity & Model \\
+\midrule
+GNSS/BSM position & Gauss--Markov $\sigma=0.6$\,m, $\tau_c=20$\,s, plus white $0.25$\,m \\
+Accelerometer & white $0.02$\,m/s$^2$ per sample, bias $\mathcal N(0,0.01^2)$ \\
+Gyroscope & white $0.002$\,rad/s, bias $\mathcal N(0,0.001^2)$ \\
+Wheel speed & scale $1+\mathcal N(0,0.003^2)$, white $0.03$\,m/s \\
+As-built bank & $e_{\text{true}}=e_{\text{design}}(1+\mathcal N(0,0.15^2))$ \\
+Grade & DEM grade $+\,\mathcal N(0,0.005^2)$ \\
+Body roll & $3$--$6$\,deg/g (uniform), adds $g\sin\phi$ to $a_y$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Threat Model and Kinematic-Alignment Rigidity}
+\label{sec:theory}
+\emph{Threat model.} The attacker controls the GNSS position the ego vehicle computes, and therefore the position it signs into its BSMs. This covers a FusionRipper-style spoofer, or a valid-certificate insider who only alters position. Inertial, wheel-speed and gyro channels are genuine. SAE J2735 carries yaw rate and accelerations in the BSM, so a remote receiver sees the same proprioceptive data as the ego vehicle~\cite{saej2735}. A fully forged BSM in which the insider also fabricates consistent inertial fields is out of scope, except where it violates the AASHTO friction barrier.
+
+\emph{Frenet model.} Let $(s,d)$ be station and lateral offset relative to the mapped alignment with curvature $\kappa(s)$. Let $\theta$ be the heading relative to the alignment tangent. The vehicle obeys
+\begin{equation}
+\dot\theta=\omega-\frac{\kappa\,v\cos\theta}{1-\kappa d},\qquad \dot d=v\sin\theta,\qquad \dot s=\frac{v\cos\theta}{1-\kappa d},
+\label{eq:frenet}
+\end{equation}
+and an accelerometer on a road banked by $e$ toward the curve centre reads $a_y=v\omega-g\,e$~\cite{aashto2018green,rajamani2012vehicle}. Here $\omega$ is yaw rate and $v$ speed. The \emph{speed arm} compares $\dot s(1-\kappa d)$ from the reported track with wheel speed. The \emph{yaw arm} compares reported heading rate with the gyroscope. The \emph{lateral arm} compares reported $v\omega$ with $a_y^{\text{IMU}}+g\,e(s)$.
+
+\emph{Attacker kinematics.} The attacker adds a lateral offset $\delta(t)$ (toward the centre positive) and an along-track offset $\sigma(t)$ to the true position. To first order in $\delta$ and $\kappa\delta$, matching the speed arm exactly requires $\dot\sigma=v\kappa\delta/(1-\kappa\delta)$; this is the attacker's best response, which we assume. The reported heading deviation is then $\delta'/v$. The yaw residual is $r_\omega=\ddot\delta/v+v\kappa^2\delta$, and the lateral residual is $r_a=v\,r_\omega$. Writing $u(t)=r_a(t)$ and $\Omega=v\kappa=v/R$ gives the forced oscillator
+\begin{equation}
+\ddot\delta+\Omega^2\delta=u(t),\qquad \delta(0)=\dot\delta(0)=0 .
+\label{eq:osc}
+\end{equation}
+
+\begin{definition}[Stealth]
+A spoofing trajectory is $\tau$-stealthy on $[0,T]$ if $|u(t)|\le\tau$ for all $t\in[0,T]$. Here $\tau$ is the residual tolerance the verifier can afford without exceeding its false-alarm budget.
+\end{definition}
+
+\begin{theorem}[Kinematic-alignment rigidity]
+\label{thm:rigidity}
+On a curve of constant radius $R$ and length $L$, traversed at constant speed $v$ ($T=L/v$), every $\tau$-stealthy trajectory satisfies
+\begin{equation}
+|\delta(T)|\le\Delta y_{\max}(R,v,L)=\frac{\tau R^2}{v^2}\,J\!\left(\frac{L}{R}\right),\quad J(\vartheta)=\int_0^{\vartheta}|\sin\varphi|\,d\varphi ,
+\label{eq:bound}
+\end{equation}
+where $J(\vartheta)=2\lfloor\vartheta/\pi\rfloor+1-\cos(\vartheta\bmod\pi)$. The bound is attained by $u^\star(t)=\tau\,\mathrm{sgn}\sin(\Omega(T-t))$.
+\end{theorem}
+\begin{proof}
+By variation of constants, the solution of \eqref{eq:osc} is $\delta(T)=\int_0^T\Omega^{-1}\sin(\Omega(T-t))\,u(t)\,dt$. Hence $|\delta(T)|\le\tau\Omega^{-1}\int_0^T|\sin(\Omega(T-t))|\,dt=\tau\Omega^{-2}J(\Omega T)$. With $\Omega=v/R$ and $\Omega T=L/R$ this is \eqref{eq:bound}. Equality holds when $u$ has the sign of the kernel with magnitude $\tau$, which is $u^\star$; this is also the Pontryagin-optimal control~\cite{pontryagin1962}. Conversely, a trajectory with $|\delta(T)|>\Delta y_{\max}$ must have $|u(t)|>\tau$ on a set of positive measure, so it is flagged. This is the contradiction that gives the theorem its name.
+\end{proof}
+
+\begin{corollary}[Tangent limit and curvature compression]
+As $R\to\infty$, $\Delta y_{\max}\to\tau L^2/(2v^2)$. For finite $R$, $\Delta y_{\max}=\rho(\Delta)\,\tau L^2/(2v^2)$, where the compression ratio $\rho(\Delta)=2J(\Delta)/\Delta^2$ is at most 1 and non-increasing in the deflection angle $\Delta=L/R$.
+\end{corollary}
+
+\begin{corollary}[Superelevation enters through the tolerance]
+A verifier that uses the mapped bank absorbs only the as-built error, $\tau=\tau_0+g\,\epsilon_e e$. A flat-road verifier must absorb the whole bank term, $\tau_{\text{flat}}=\tau_0+g\,e$. By \eqref{eq:bound}, its stealthy-drift bound is larger by the factor $(\tau_0+g e)/(\tau_0+g\epsilon_e e)$.
+\end{corollary}
+
+\emph{Choosing $\tau_0$.} The verifier estimates the residual acceleration by a least-squares quadratic fit over a window of $N$ fixes spanning $W$ seconds. The Cram\'er--Rao bound for the curvature coefficient under white position noise $\sigma$ is $\mathrm{var}(\hat a)\ge720\sigma^2/(NW^4)$~\cite{kay1993estimation}. Adding $N$ averaged accelerometer samples, we set $\tau_0=z_{0.975}\sqrt{720\sigma^2/(NW^4)+\sigma_a^2/N}$. For the error model of Table~\ref{tab:sensor} and $W=6$\,s this gives $\tau_0=\TauRef$\,m/s$^2$. The Gauss--Markov component of GNSS error is not white, so $\tau_0$ is a reference scale, not the verifier's realized tolerance; Section~\ref{sec:results} measures the latter.
+
+\section{Conformal AASHTO Reachable-Set Verifier}
+\label{sec:method}
+Fig.~\ref{fig:arch} shows the loop. The subsections below follow its order.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{../figures/fig1_aashto_cav_pipeline.png}
+\caption{Closed-loop architecture. Reported GNSS/BSM positions are map-matched to the AASHTO alignment and tested against three kinematic arms (yaw, lateral acceleration with superelevation, speed). AASHTO control barrier functions add a friction envelope and a one-step reachable set. Residual bands come from a quantile TCN that sees only trusted context, and the alarm threshold is split-conformal, so clean trips are flagged with probability at most $\alpha$.}
+\label{fig:arch}
+\end{figure*}
+
+\emph{Map matching.} Each reported position is projected to the nearest station of the mapped chain, giving $(s_g,d_g)$ and the attributes $\kappa(s_g)$, $e(s_g)$, $G(s_g)$, $f_{\max}(s_g)$.
+
+\emph{Arm residuals.} Integrating \eqref{eq:frenet} with gyro and wheel speed gives a predicted offset. Subtracting it from $d_g$ yields the compensated lateral residual $\varepsilon_{\text{lat}}(t)$, which cancels genuine motion, including real lane changes. Integrating $\ddot d=a_y^{\text{IMU}}+g\,e(s_g)-v^2\kappa/(1-\kappa d)$ twice gives the accelerometer residual $\varepsilon_{\text{acc}}$, which is where the AASHTO superelevation enters. Integrating $\dot s$ gives the along-track residual $\varepsilon_{\text{lon}}$. A causal least-squares quadratic over a sliding window absorbs the unknown integration constants. Its curvature coefficient estimates the residual acceleration $u(t)$ of Theorem~\ref{thm:rigidity}; its slope estimates the residual along-track speed. We fit $\varepsilon_{\text{lat}}$ at 3, 6 and 10\,s, $\varepsilon_{\text{acc}}$ at 6\,s, and the slope of $\varepsilon_{\text{lon}}$ at 6\,s. Short windows react to abrupt changes and long windows reach the lower CRLB that slow drifts require.
+
+Two \emph{station-anchored arms} test where the report places the vehicle, not how it moves. The bank arm is $(a_y^{\text{IMU}}+g\,e(s_g))-v\omega$ and the curvature arm is $\omega-\kappa(s_g)v/(1-\kappa d_g)$, each averaged over 2\,s. An along-track spoof that slides the reported station into or out of a curve breaks both, while leaving lateral position untouched.
+
+\emph{AASHTO control barrier functions.} The friction barrier $h_f=g(e+f_{\max})-|a_y^{\text{rep}}|$ encodes the Green Book side-friction envelope. We evaluate the zeroing-CBF condition $\dot h_f+\gamma h_f\ge0$~\cite{ames2017cbf} on the reported trajectory, with $\gamma=1$\,s$^{-1}$. The one-step reachable set requires the reported position to lie within $\tfrac12 a_{\max}\Delta t^2$ of the position dead-reckoned with gyro heading and wheel speed, where $a_{\max}=g(e+f_{\max})+0.8g$. Violations of either barrier enter the score.
+
+\emph{Quantile TCN and conformal calibration.} A causal temporal convolutional network~\cite{bai2018tcn} (five dilated layers, 32 channels, 5\,s receptive window) predicts the 2nd and 98th percentiles of each arm residual. Its input is limited to context the attacker does not control: IMU, gyro, wheel speed, and the mapped $\kappa$, $e$, $G$ at the reported station. The per-arm nonconformity is the CQR score~\cite{romano2019cqr}, normalized by band width: $E_k=\max(\hat q_{k,\mathrm{lo}}-y_k,\;y_k-\hat q_{k,\mathrm{hi}})/(\hat q_{k,\mathrm{hi}}-\hat q_{k,\mathrm{lo}})$. To put arms on a common scale, each is divided by the 95th percentile of its trip maximum on held-out training trips (30\% of the training split, never the calibration split). The trip score is $S=\max_{t,k}E_k(t)$.
+
+Let $S_1,\dots,S_n$ be the scores of $n$ clean calibration trips, one per vehicle. The alarm threshold is the $\lceil(n+1)(1-\alpha)\rceil$-th smallest of them. If calibration trips and a new clean trip are exchangeable, $\mathbb{P}(S_{n+1}>\hat q)\le\alpha$~\cite{vovk2005algorithmic,lei2018distribution}. Using one window per calibration vehicle and test vehicles disjoint from calibration vehicles is what makes the exchangeability assumption defensible here.
+
+\section{Experimental Setup}
+\label{sec:setup}
+\emph{Splits.} For each seed in $\{42,101,202,303,404\}$, vehicles (not windows) are split 30/30/40 into training, calibration and test sets. Calibration keeps one random window per vehicle. Every fit happens on the training split: TCN weights, arm scales, OCSVM, LSTM, flat-road standardization. Every threshold is set on the calibration split. The test split is used once. Each window is assigned cyclically to a curve stratum, tight ($150\le R<300$\,m), moderate ($300\le R<800$\,m) or tangent ($R>1000$\,m), and placed on an admissible real stretch of that stratum.
+
+\emph{Attacks.} Half of the test trips are attacked from a start time drawn from $U[12,20]$\,s. The five attack types are:
+\begin{itemize}
+\item Abrupt jump: lateral step of 1.5--4\,m plus an along-track step of up to 2\,m.
+\item Constant-rate drift: 0.05--0.3\,m/s.
+\item Optimal stealthy drift: the bang-bang $u^\star$ of Theorem~\ref{thm:rigidity} with budget $\tau\in\{0.5,1,2\}\tau_0$ and the speed-arm best response.
+\item FusionRipper-style: exponential $\delta=\delta_0(e^{\beta t}-1)$ with $\beta\in[0.15,0.45]$\,s$^{-1}$, capped at 4\,m~\cite{shen2020fusionripper}.
+\item Station drift: along-track slide of 0.3--1.5\,m/s, which corrupts the map lookup.
+\end{itemize}
+A spoofed track counts as a lane departure once $|\delta|\ge1$\,m.
+
+\emph{Baselines.} Each baseline answers one question:
+\begin{itemize}
+\item EKF innovation gate: does a well-tuned GNSS/odometry filter already suffice? It uses gyro and wheel speed, a 1\,s mean NIS score, and no road geometry.
+\item Flat-road kinematic checker: what does ignoring superelevation and curvature cost? It standardizes reported versus inertial lateral acceleration, yaw rate and speed.
+\item One-class SVM~\cite{scholkopf2001ocsvm}: does a generic learned boundary on the same raw features suffice?
+\item LSTM autoencoder~\cite{malhotra2016lstm}: does a sequence model?
+\end{itemize}
+All detectors use the identical split-conformal threshold at $\alpha=0.05$, so differences come from the score, not the threshold.
+
+\emph{Metrics.} ROC-AUC and average precision (AP) summarize separability without a threshold. True-positive rate (TPR) at $\alpha$ is the operating detection rate. Empirical false-positive rate (FPR) checks the guarantee. Time to detect (TTD) is measured from attack onset. The pre-departure rate is the share of attacks that are flagged no later than the spoofed track leaving the lane. We report mean $\pm$ standard deviation over seeds and pooled raw counts.
+
+\emph{Design choices fixed before evaluation.} The arm set and window lengths were fixed on a development seed (7) that is not among the reported seeds. Shorter-window duplicates were dropped by a CRLB argument, not by test performance. No hyperparameter was tuned on the reported seeds.
+
+\input{sections/results.tex}

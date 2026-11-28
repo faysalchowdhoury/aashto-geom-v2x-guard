@@ -147,15 +147,20 @@ def run_seed(seed, W, aligns, out_dir: Path, n_train=10**6, n_cal=10**6, n_test=
                 upto = np.argmax(alarm) if alarm.any() else len(t)
                 row["undetected_drift_m"] = float(np.abs(tr["delta"][:upto]).max()) if upto > 0 else 0.0
             rows.append(row)
-            if (showcase is None and name == "ours" and tr["stratum"] == "tight" and tr["attack"] == "ramp"
-                    and pre is True and tr["location"] == "us-101"):
-                showcase = (tr, F, step, thr[ALPHA])
+            if name == "ours" and tr["attack"] != "clean" and pre is True:
+                # Fig. 3 trial: prefer a slow lateral attack on a tight curve that ours flags
+                # before the spoofed track leaves the lane; first match in test order (no cherry-
+                # picking by score)
+                slow = tr["attack"] in ("stealth_opt", "fusionripper", "ramp")
+                pri = (0 if tr["stratum"] == "tight" else 1) + (0 if slow and np.isfinite(tr["t_departure"]) else 2)
+                if showcase is None or pri < showcase[0]:
+                    showcase = (pri, tr, F, step, thr[ALPHA])
         print(f"[seed {seed}] {name:12s} thr@0.05={thr[ALPHA]:.3f} ({time.time()-t1:.0f}s)", flush=True)
     df = pd.DataFrame(rows)
     df.to_csv(out_dir / f"trials_seed{seed}.csv", index=False)
     (out_dir / f"thresholds_seed{seed}.json").write_text(json.dumps(thr_log, indent=2))
     if showcase is not None and seed == SEEDS[0]:
-        tr, F, step, thr = showcase
+        _, tr, F, step, thr = showcase
         # baseline step scores on the same trial for the figure
         extra = {}
         for name in ("ekf", "flat"):
@@ -164,7 +169,7 @@ def run_seed(seed, W, aligns, out_dir: Path, n_train=10**6, n_cal=10**6, n_test=
             extra[f"score_{name}"] = det.step_scores(feats["test"][i], tr)
             extra[f"thr_{name}"] = thr_log[name][ALPHA]
         np.savez(out_dir / "showcase.npz", t=tr["t"], gnss=tr["gnss"], P_true=tr["P_true"], delta=tr["delta"],
-                 s_true=tr["s_true"], imu_ay=tr["imu_ay"], a_g=F["a_g"], r_a=F["r_a"], r_d=F["r_d"],
+                 s_true=tr["s_true"], imu_ay=tr["imu_ay"], a_g=F["a_g"], r_a=F["r_a"], e_lat=F["e_lat"], alat_10=F["alat_10"], d_g=F["d_g"],
                  score=step, thr=thr, t_attack=tr["t_attack"], t_departure=tr["t_departure"],
                  corridor=tr["align"][0], chain=tr["align"][1], R_min=tr["R_min"],
                  vehicle_id=tr["vehicle_id"], location=tr["location"], **extra)

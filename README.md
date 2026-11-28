@@ -2,7 +2,11 @@
 
 **Turning AASHTO Design Physics into a Security Primitive: Kinematic-Alignment Rigidity and Conformal Reachable-Set Verification Against GPS/V2X Spoofing**
 
-Status: **in progress, paused.** The data pipeline, Gate 0 checks, theory module, verifier and baselines are implemented. The full 5-seed benchmark, figures, paper, tests and Dockerfile are not done yet. There are no final results yet.
+Status: **in progress, paused.** **Read [HANDOFF.md](HANDOFF.md) first.** It has the full work history, design decisions, interim seed-42 results and the exact resume steps.
+
+Done: data pipeline, Gate 0 (all pass), theory (bound verified vs LP and optimal attacker), verifier + baselines, benchmark/summary scripts, pytest suite (22 passing), Dockerfile, pyproject, figure scripts (Figs. 1-2 rendered), bibliography and most of the manuscript.
+
+Not done: full 5-seed benchmark, Figs. 3-5 rendering, results/abstract sections, compiled PDF.
 
 ## Done
 - `data_pipeline/download_ngsim.py`: real NGSIM US-101 / I-80 slices (USDOT Socrata 8ect-6jqj)
